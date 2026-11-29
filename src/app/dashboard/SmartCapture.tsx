@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { SendIcon, SparkIcon } from "@/components/Icons";
 import { PhotoButton, PhotoPreview } from "@/components/PhotoPicker";
 import { Markdownish } from "@/components/ui";
-import { askAgent, resolveAgentActions, type PendingAgentAction } from "@/lib/api";
+import { askAgent, resolveAgentActions, SESSION_EXPIRED_MESSAGE, type PendingAgentAction } from "@/lib/api";
 import { addItem } from "@/lib/data";
 import { createClient } from "@/lib/supabase/client";
 import { fromLocalInput } from "@/lib/format";
@@ -193,6 +193,7 @@ export default function SmartCapture({ onChanged }: { onChanged: () => void }) {
           }`}
         >
           {error ?? <Markdownish text={reply!} />}
+          {error === SESSION_EXPIRED_MESSAGE && <Link href="/login/" className="mt-2 block font-semibold underline">ورود دوباره</Link>}
           {reply && (
             <Link href="/chat/" className="mt-2 block text-xs text-accent">
               ادامه‌ی گفتگو ←
@@ -205,4 +206,5 @@ export default function SmartCapture({ onChanged }: { onChanged: () => void }) {
     </div>
   );
 }
+
 
