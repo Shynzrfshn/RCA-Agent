@@ -6,7 +6,7 @@ import AppShell from "@/components/AppShell";
 import { LogoMark, SendIcon, TrashIcon } from "@/components/Icons";
 import { PhotoButton, PhotoPreview } from "@/components/PhotoPicker";
 import { ErrorNote, Markdownish } from "@/components/ui";
-import { askAgent, resolveAgentActions, type PendingAgentAction } from "@/lib/api";
+import { askAgent, resolveAgentActions, SESSION_EXPIRED_MESSAGE, type PendingAgentAction } from "@/lib/api";
 import { faTime, faWhen } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORY_LABELS, KIND_LABELS, PRIORITY_LABELS, type ChatMessage, type ItemCategory, type ItemKind } from "@/lib/types";
@@ -38,6 +38,15 @@ export default function ChatPage() {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const draft = sessionStorage.getItem("rca-agent-session-draft");
+    if (draft) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore a message after returning from login
+      setText((current) => current || draft);
+      sessionStorage.removeItem("rca-agent-session-draft");
+    }
+  }, []);
+
+  useEffect(() => {
     supabase
       .from("agent_messages")
       .select("id, role, content, created_at")
@@ -55,8 +64,6 @@ export default function ChatPage() {
     const photo = retry?.photo ?? image;
     if ((!msg && !photo) || busy) return;
     const requestId = retry?.requestId ?? crypto.randomUUID();
-    setText("");
-    setImage(null);
     setError(null);
     setConsentRequired(false);
     setActionLog([]);
@@ -69,6 +76,9 @@ export default function ChatPage() {
       setActionLog(res.actions);
       if (res.pending_actions?.length) setPending({ requestId, actions: res.pending_actions });
       setLastAttempt(null);
+      setText("");
+      setImage(null);
+      sessionStorage.removeItem("rca-agent-session-draft");
       setMessages((m) => [
         ...m,
         { id: `reply-${Date.now()}`, role: "assistant", content: res.reply, created_at: new Date().toISOString() },
@@ -77,6 +87,7 @@ export default function ChatPage() {
       const message = (e as Error).message;
       if (message === "ai_sensitive_consent_required") setConsentRequired(true);
       else setError(message);
+      if (message === SESSION_EXPIRED_MESSAGE && msg) sessionStorage.setItem("rca-agent-session-draft", msg);
       setLastAttempt({ msg, photo, requestId });
     } finally {
       setBusy(false);
@@ -212,7 +223,7 @@ export default function ChatPage() {
               <Link href="/settings/#profile" className="btn btn-ghost">تنظیمات حریم خصوصی</Link>
             </div>
           </div>}
-          {error && !consentRequired && <div><ErrorNote>{error}</ErrorNote>{lastAttempt && <button type="button" className="btn btn-ghost mt-2" onClick={() => send(lastAttempt.msg, lastAttempt)}>تلاش دوباره</button>}</div>}
+          {error && !consentRequired && <div><ErrorNote>{error}</ErrorNote>{error === SESSION_EXPIRED_MESSAGE && <Link href="/login/" className="btn btn-primary mt-2">ورود دوباره</Link>}{lastAttempt && error !== SESSION_EXPIRED_MESSAGE && <button type="button" className="btn btn-ghost mt-2" onClick={() => send(lastAttempt.msg, lastAttempt)}>تلاش دوباره</button>}</div>}
           <div ref={endRef} />
         </div>
 
@@ -252,5 +263,6 @@ export default function ChatPage() {
     </AppShell>
   );
 }
+
 
 
