@@ -23,6 +23,10 @@ test("rejects a multi-line message copied into one task", () => {
   assert.throws(() => prepareItemPlan([{ source_text: message, kind: "task", category: "other", content: message }], message));
 });
 
+test("does not silently drop one line from a list of tasks", () => {
+  assert.throws(() => prepareItemPlan(entries.slice(0, 3), message), /every_task_line_needs_its_own_item/);
+});
+
 test("rejects invented times for vague dates", () => {
   assert.throws(() => prepareItemPlan([{ ...entries[1], source_text: "قبض برق را پرداخت کنم", due_at: "2026-11-28T09:00:00+03:30" }], "قبض برق را پرداخت کنم"), /never_guess_missing_date_or_time/);
 });
