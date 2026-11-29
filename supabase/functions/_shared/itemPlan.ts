@@ -32,6 +32,13 @@ export function prepareItemPlan(input: unknown, userMessage: string): Omit<ItemP
   if (!Array.isArray(input) || !input.length || input.length > 10) throw new Error("plan_requires_1_to_10_items");
   const lines = userMessage.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length >= 3 && input.length === 1) throw new Error("split_each_task_into_a_separate_item");
+  const taskLines = lines.filter((line, index) => !(index === 0 && (/[:：]$/.test(line) || /^(?:لطفا|لطفاً|این کارها|کارهایم)/.test(line))));
+  if (taskLines.length >= 3) {
+    const sources = input.map((raw) => typeof raw?.source_text === "string" ? raw.source_text.trim() : "");
+    if (taskLines.some((line) => !sources.some((source) => source && (line.includes(source) || source.includes(line))))) {
+      throw new Error("every_task_line_needs_its_own_item");
+    }
+  }
   const seen = new Set<string>();
   return input.map((raw) => {
     if (!raw || typeof raw !== "object") throw new Error("invalid_item_plan");
