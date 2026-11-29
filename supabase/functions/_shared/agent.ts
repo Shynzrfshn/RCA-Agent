@@ -120,11 +120,21 @@ export async function runAgent(opts: {
   ];
   const actions: AgentResult["actions"] = [];
   const pending: PendingAction[] = [];
+  const multiLineRequest = opts.message.split(/\r?\n/).filter((line) => line.trim()).length >= 3
+    && /کارها|کارام|وظیفه|یادآور|برنامه|فهرست|لیست|ثبت کن|دسته.?بندی/.test(opts.message);
+  let missingPlanRetries = 0;
 
   for (let i = 0; i < 10; i++) {
     const { message } = await chat({ messages, tools: TOOLS, maxTokens: 4000 });
     messages.push(message);
     if (!message.tool_calls?.length) {
+      if (multiLineRequest && !actions.some((action) => action.tool === "create_item" && action.ok)) {
+        if (missingPlanRetries++ < 2) {
+          messages.push({ role: "user", content: "هنوز هیچ کاری ذخیره نشده است. برای هر خطِ کاری یک مورد مستقل با organize_items بساز و آن را ثبت کن. صرفاً توضیح متنی کافی نیست." });
+          continue;
+        }
+        return { reply: "نتوانستم این فهرست را با اطمینان به کارهای جدا تبدیل و ثبت کنم؛ هیچ کاری از این پیام ذخیره نشد. لطفاً همان فهرست را دوباره بفرست.", actions };
+      }
       return { reply: message.content?.trim() || "انجام شد.", actions };
     }
 
@@ -327,5 +337,6 @@ ${JSON.stringify(data)}
 
 export const generateBriefing = (db: SupabaseClient, userId: string) =>
   generateReview(db, userId, "morning");
+
 
 
