@@ -32,4 +32,3 @@ export function localTaskFallback(message: string): Omit<ItemProposal, "source_t
     return null;
   }
 }
-
