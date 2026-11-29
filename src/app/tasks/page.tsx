@@ -8,7 +8,7 @@ import { Empty, ErrorNote } from "@/components/ui";
 import { addItem, completeItem } from "@/lib/data";
 import { faDate, faWhen, fromLocalInput, toFa, toLocalInput } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import { KIND_LABELS, PRIORITY_LABELS, type Item, type ItemKind } from "@/lib/types";
+import { CATEGORY_LABELS, KIND_LABELS, PRIORITY_LABELS, type Item, type ItemCategory, type ItemKind } from "@/lib/types";
 
 const FILTERS: { value: ItemKind | "all"; label: string }[] = [
   { value: "all", label: "همه" },
@@ -30,6 +30,7 @@ export default function TasksPage() {
   const supabase = createClient();
   const [items, setItems] = useState<Item[] | null>(null);
   const [filter, setFilter] = useState<ItemKind | "all">("all");
+  const [categoryFilter, setCategoryFilter] = useState<ItemCategory | "all">("all");
   const [showDone, setShowDone] = useState(false);
   const [search, setSearch] = useState("");
   const [day, setDay] = useState("");
@@ -41,6 +42,7 @@ export default function TasksPage() {
   const load = useCallback(async () => {
     let q = supabase.from("items").select("*", { count: "exact" }).eq("done", showDone);
     if (filter !== "all") q = q.eq("kind", filter);
+    if (categoryFilter !== "all") q = q.eq("category", categoryFilter);
     const term = search.trim().replace(/[%_]/g, "");
     if (term) q = q.ilike("content", `%${term}%`);
     if (day) {
@@ -56,7 +58,7 @@ export default function TasksPage() {
     if (error) setError(error.message);
     setItems((data as Item[]) ?? []);
     setTotal(count ?? 0);
-  }, [supabase, showDone, filter, search, day, page]);
+  }, [supabase, showDone, filter, categoryFilter, search, day, page]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- data load on filter change
@@ -132,6 +134,10 @@ export default function TasksPage() {
             نمایش انجام‌شده‌ها
           </label>
         </div>
+        <div className="flex gap-2 overflow-x-auto pb-1" aria-label="دسته‌بندی کارها">
+          <button type="button" className={`min-h-10 shrink-0 rounded-lg border px-3 text-sm ${categoryFilter === "all" ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface"}`} onClick={() => { setCategoryFilter("all"); setPage(1); }}>همهٔ دسته‌ها</button>
+          {(Object.entries(CATEGORY_LABELS) as [ItemCategory, string][]).map(([value, label]) => <button key={value} type="button" className={`min-h-10 shrink-0 rounded-lg border px-3 text-sm ${categoryFilter === value ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface"}`} onClick={() => { setCategoryFilter(value); setPage(1); }}>{label}</button>)}
+        </div>
 
         {items === null ? (
           <div className="card h-48 animate-pulse" />
@@ -156,6 +162,7 @@ export default function TasksPage() {
                   <p className={item.done ? "text-muted line-through" : ""}>{item.content}</p>
                   <div className="flex flex-wrap gap-1.5 text-xs">
                     <span className="rounded-md bg-accent-soft px-2 py-0.5 text-accent">{KIND_LABELS[item.kind]}</span>
+                    <span className="rounded-md bg-surface-2 px-2 py-0.5 text-muted">{CATEGORY_LABELS[item.category] ?? CATEGORY_LABELS.other}</span>
                     {item.priority !== 1 && (
                       <span className={`rounded-md px-2 py-0.5 ${PRIORITY_STYLES[item.priority]}`}>
                         {PRIORITY_LABELS[item.priority]}
@@ -207,9 +214,10 @@ export default function TasksPage() {
 }
 
 function NewItemForm({ onAdded, onCancel, initial }: { onAdded: () => void; onCancel: () => void; initial: Item | null }) {
-  const ids = { content: useId(), kind: useId(), due: useId(), prio: useId(), rec: useId() };
+  const ids = { content: useId(), kind: useId(), category: useId(), due: useId(), prio: useId(), rec: useId() };
   const [content, setContent] = useState(initial?.content ?? "");
   const [kind, setKind] = useState<ItemKind>(initial?.kind ?? "task");
+  const [category, setCategory] = useState<ItemCategory>(initial?.category ?? "other");
   const [due, setDue] = useState(toLocalInput(initial?.due_at ?? null));
   const [priority, setPriority] = useState(initial?.priority ?? 1);
   const [recurrence, setRecurrence] = useState(initial?.recurrence ?? "");
@@ -225,6 +233,7 @@ function NewItemForm({ onAdded, onCancel, initial }: { onAdded: () => void; onCa
       const fields = {
         content: content.trim(),
         kind,
+        category,
         due_at: fromLocalInput(due),
         priority,
         recurrence: (recurrence || null) as Item["recurrence"],
@@ -261,13 +270,19 @@ function NewItemForm({ onAdded, onCancel, initial }: { onAdded: () => void; onCa
         className="field"
         required
       />
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         <div>
           <label htmlFor={ids.kind} className="mb-1 block text-xs text-muted">نوع</label>
           <select id={ids.kind} value={kind} onChange={(e) => setKind(e.target.value as ItemKind)} className="field py-2 text-sm">
             {Object.entries(KIND_LABELS).map(([v, l]) => (
               <option key={v} value={v}>{l}</option>
             ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={ids.category} className="mb-1 block text-xs text-muted">دسته</label>
+          <select id={ids.category} value={category} onChange={(e) => setCategory(e.target.value as ItemCategory)} className="field py-2 text-sm">
+            {(Object.entries(CATEGORY_LABELS) as [ItemCategory, string][]).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
         <div>
@@ -302,4 +317,5 @@ function NewItemForm({ onAdded, onCancel, initial }: { onAdded: () => void; onCa
     </form>
   );
 }
+
 

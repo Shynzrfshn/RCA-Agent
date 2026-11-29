@@ -1,8 +1,10 @@
 export type ItemKind = "task" | "reminder" | "note" | "idea";
+export type ItemCategory = "work" | "personal" | "health" | "finance" | "home" | "study" | "other";
 
 export type Item = {
   id: string;
   kind: ItemKind;
+  category: ItemCategory;
   content: string;
   done: boolean;
   due_at: string | null;
@@ -91,5 +93,16 @@ export const KIND_LABELS: Record<ItemKind, string> = {
   idea: "ایده",
 };
 
+export const CATEGORY_LABELS: Record<ItemCategory, string> = {
+  work: "کاری",
+  personal: "شخصی",
+  health: "سلامت",
+  finance: "مالی",
+  home: "خانه",
+  study: "یادگیری",
+  other: "سایر",
+};
+
 export const PRIORITY_LABELS = ["کم", "عادی", "مهم", "فوری"];
+
 

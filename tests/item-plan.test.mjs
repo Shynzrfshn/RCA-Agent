@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { prepareItemPlan } from "../supabase/functions/_shared/itemPlan.ts";
+import { savePlannedItems } from "../supabase/functions/_shared/tools.ts";
+
+const message = "کارهایم را مرتب کن:\nفردا ساعت ۹ به دکتر زنگ بزنم\nقبض برق را پرداخت کنم\nبرای امتحان ریاضی بخوانم\nخرید خانه را انجام بدهم";
+const entries = [
+  { source_text: "فردا ساعت ۹ به دکتر زنگ بزنم", kind: "reminder", category: "health", content: "تماس با دکتر", due_at: "2026-11-28T09:00:00+03:30" },
+  { source_text: "قبض برق را پرداخت کنم", kind: "task", category: "finance", content: "پرداخت قبض برق" },
+  { source_text: "برای امتحان ریاضی بخوانم", kind: "task", category: "study", content: "مطالعه برای امتحان ریاضی" },
+  { source_text: "خرید خانه را انجام بدهم", kind: "task", category: "home", content: "خرید خانه" },
+];
+
+test("prepares one categorized proposal for each distinct line", () => {
+  const plan = prepareItemPlan(entries, message);
+  assert.equal(plan.length, 4);
+  assert.deepEqual(plan.map((item) => item.category), ["health", "finance", "study", "home"]);
+  assert.equal(plan[1].due_at, undefined);
+  assert.equal(plan[0].due_at, "2026-11-28T09:00:00+03:30");
+});
+
+test("rejects a multi-line message copied into one task", () => {
+  assert.throws(() => prepareItemPlan([{ source_text: message, kind: "task", category: "other", content: message }], message));
+});
+
+test("does not silently drop one line from a list of tasks", () => {
+  assert.throws(() => prepareItemPlan(entries.slice(0, 3), message), /every_task_line_needs_its_own_item/);
+});
+
+test("rejects invented times for vague dates", () => {
+  assert.throws(() => prepareItemPlan([{ ...entries[1], source_text: "قبض برق را پرداخت کنم", due_at: "2026-11-28T09:00:00+03:30" }], "قبض برق را پرداخت کنم"), /never_guess_missing_date_or_time/);
+});
+
+test("does not label an untimed task as an active reminder", () => {
+  const plan = prepareItemPlan([{ source_text: "فردا به دکتر زنگ بزنم", kind: "reminder", category: "health", content: "تماس با دکتر" }], "فردا به دکتر زنگ بزنم");
+  assert.equal(plan[0].kind, "task");
+  assert.equal(plan[0].due_at, undefined);
+});
+
+test("requires a phrase actually present in the user's message", () => {
+  assert.throws(() => prepareItemPlan([{ ...entries[1], source_text: "جلسه با مدیر" }], "قبض برق را پرداخت کنم"), /source_text_must_match_one_user_phrase/);
+});
+
+test("saves a categorized plan in one statement with stable item references", async () => {
+  const inserts = [];
+  const db = { from(table) {
+    assert.equal(table, "items");
+    return { insert(rows) {
+      inserts.push(rows);
+      return { select() { return Promise.resolve({ data: rows.map((row, i) => ({ ...row, id: String(i) })), error: null }); } };
+    } };
+  } };
+  const requestId = "11111111-1111-4111-8111-111111111111";
+  const saved = await savePlannedItems(prepareItemPlan(entries, message), { db, userId: "user-1", tz: "Asia/Tehran" }, requestId);
+  assert.equal(inserts.length, 1);
+  assert.equal(inserts[0].length, 4);
+  assert.deepEqual(inserts[0].map((row) => row.source_ref), [0, 1, 2, 3].map((i) => `${requestId}:${i}`));
+  assert.equal(saved.length, 4);
+});
+
