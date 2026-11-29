@@ -23,8 +23,11 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data: auth, error: authError } = await supabase.auth.getSession();
-    if (authError || !auth.session) return;
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user) {
+      const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
+      if (refreshError || !refreshed.session) return;
+    }
     const { start, end } = todayBounds();
     try {
       setItems(await loadOpenItems());
@@ -217,5 +220,6 @@ export default function DashboardPage() {
     </AppShell>
   );
 }
+
 
 
