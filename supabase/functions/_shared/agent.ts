@@ -357,4 +357,3 @@ export const generateBriefing = (db: SupabaseClient, userId: string) =>
 
 
 
-
