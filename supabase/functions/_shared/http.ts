@@ -58,7 +58,9 @@ export function serve(handler: (req: Request) => Promise<Response>) {
             error:
               status === 429
                 ? "سقف استفاده‌ی رایگان مدل پر شده؛ چند دقیقه دیگه دوباره امتحان کن."
-                : "مدل هوش مصنوعی در دسترس نیست. کلید یا اسم مدل رو چک کن.",
+                : status === 503
+                  ? "سرویس رایگان هوش مصنوعی به‌موقع پاسخ نداد. کمی بعد دوباره امتحان کن."
+                  : "مدل هوش مصنوعی در دسترس نیست. کلید یا اسم مدل رو چک کن.",
           },
           502,
         ));
@@ -73,3 +75,4 @@ export function isCron(req: Request): boolean {
   const secret = Deno.env.get("CRON_SECRET");
   return !!secret && req.headers.get("x-cron-secret") === secret;
 }
+
