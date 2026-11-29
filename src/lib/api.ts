@@ -29,13 +29,14 @@ export async function callFunction<T>(
     } catch {
       /* keep original message */
     }
-    if (attempt === 0 && status === 401 && /jwt.*expired|expired.*jwt/i.test(message)) {
+    // The gateway can return a generic 401 without the underlying JWT message.
+    if (attempt === 0 && status === 401) {
       const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
       if (refreshError || !refreshed.session) throw new Error(SESSION_EXPIRED_MESSAGE);
       accessToken = refreshed.session.access_token;
       continue;
     }
-    if (status === 401 && /jwt.*expired|expired.*jwt/i.test(message)) throw new Error(SESSION_EXPIRED_MESSAGE);
+    if (status === 401) throw new Error(SESSION_EXPIRED_MESSAGE);
     if (/Failed to send a request|FunctionsFetchError/i.test(message)) {
       message = "سرور ایجنت در دسترس نیست. احتمالاً Edge Functionها هنوز deploy نشده‌اند.";
     }
@@ -56,5 +57,6 @@ export const askAgent = (message: string, image?: string, requestId = crypto.ran
 
 export const resolveAgentActions = (requestId: string, action: "confirm" | "cancel") =>
   callFunction<AgentReply>("agent", { action, request_id: requestId });
+
 
 
