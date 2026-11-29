@@ -112,6 +112,23 @@ body {
 .dashboard .card { box-shadow: 0 8px 28px -25px rgb(20 45 41 / .35); }
 .dashboard .card .card { box-shadow: none; }
 .mobile-nav { box-shadow: 0 -12px 40px -28px rgb(0 0 0 / .25); }
+.command-dialog {
+  width: min(35rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: min(85vh, 42rem);
+  margin: 9vh auto auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 32px 90px rgb(0 0 0 / .3);
+}
+.command-dialog::backdrop { background: rgb(8 22 28 / .65); backdrop-filter: blur(5px); }
+.command-panel { min-width: 0; }
+@media (max-width: 40rem) {
+  .command-dialog { margin-top: max(1rem, env(safe-area-inset-top)); width: calc(100% - 1.5rem); }
+}
 .landing { background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 5%, var(--background)), var(--background) 48%); }
 .hero-preview { background: color-mix(in srgb, var(--surface) 88%, var(--accent-soft)); box-shadow: 24px 24px 0 -9px color-mix(in srgb, var(--accent) 9%, transparent); }
 

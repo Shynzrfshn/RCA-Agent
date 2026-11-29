@@ -2,26 +2,29 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRequireUser } from "@/lib/useSession";
+import CommandMenu, { type CommandDestination } from "./CommandMenu";
 import {
   ChatIcon,
+  GridIcon,
   HomeIcon,
   ListIcon,
   LogoMark,
   MailIcon,
   PillIcon,
+  SearchIcon,
   SettingsIcon,
 } from "./Icons";
 
-const NAV = [
-  { href: "/dashboard/", label: "امروز", Icon: HomeIcon },
-  { href: "/tasks/", label: "کارها", Icon: ListIcon },
-  { href: "/meds/", label: "داروها", Icon: PillIcon },
-  { href: "/inbox/", label: "ایمیل", Icon: MailIcon },
-  { href: "/chat/", label: "ایجنت", Icon: ChatIcon },
-  { href: "/assistant/", label: "پیگیری", Icon: ListIcon },
-  { href: "/settings/", label: "تنظیمات", Icon: SettingsIcon },
+const NAV: CommandDestination[] = [
+  { href: "/dashboard/", label: "امروز", detail: "نمای کلی و برنامهٔ روز", keywords: "داشبورد خانه خلاصه", Icon: HomeIcon },
+  { href: "/tasks/", label: "کارها", detail: "کارها، یادآوری‌ها و یادداشت‌ها", keywords: "وظیفه یادآوری ایده", Icon: ListIcon },
+  { href: "/meds/", label: "داروها", detail: "برنامه و ثبت مصرف دارو", keywords: "قرص دوز سلامت", Icon: PillIcon },
+  { href: "/inbox/", label: "ایمیل", detail: "صندوق ورودی و پیام‌های مهم", keywords: "جیمیل نامه", Icon: MailIcon },
+  { href: "/chat/", label: "ایجنت", detail: "گفت‌وگو با دستیار", keywords: "چت هوش مصنوعی", Icon: ChatIcon },
+  { href: "/assistant/", label: "پیگیری", detail: "پیگیری‌ها و برنامه‌های تکرارشونده", keywords: "عادت تمرکز", Icon: ListIcon },
+  { href: "/settings/", label: "تنظیمات", detail: "ظاهر، اتصال‌ها و اعلان‌ها", keywords: "حساب تم رنگ", Icon: SettingsIcon },
 ];
 
 export default function AppShell({
@@ -37,7 +40,19 @@ export default function AppShell({
 }) {
   const user = useRequireUser();
   const pathname = usePathname();
+  const [commandOpen, setCommandOpen] = useState(false);
   const isActive = (href: string) => pathname?.replace(/\/?$/, "/") === href;
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((current) => !current);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (!user) {
     return (
@@ -56,6 +71,11 @@ export default function AppShell({
           <LogoMark width={36} height={36} />
           <span className="flex flex-col leading-tight"><strong className="text-base tracking-tight">RCA<span className="font-normal">/Agent</span></strong><small className="mt-1 text-[10px] tracking-[.2em] text-muted" dir="ltr">PERSONAL SYSTEM</small></span>
         </Link>
+        <button type="button" onClick={() => setCommandOpen(true)} className="mb-7 flex min-h-11 items-center gap-3 rounded-lg border border-white/15 bg-white/5 px-3 text-sm text-white/80 transition hover:border-white/30 hover:bg-white/10 hover:text-white">
+          <SearchIcon width={17} height={17} />
+          <span className="flex-1 text-right">جست‌وجوی سریع</span>
+          <kbd dir="ltr" className="rounded border border-white/20 px-1.5 py-0.5 text-[11px]">Ctrl K</kbd>
+        </button>
         <span className="mb-3 px-3 text-[10px] font-bold tracking-[.16em] text-muted">فضای کاری</span>
         {NAV.map(({ href, label, Icon }) => (
           <Link
@@ -85,7 +105,12 @@ export default function AppShell({
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
             {subtitle && <p className="mt-2 text-sm leading-6 text-muted">{subtitle}</p>}
           </div>
-          {action}
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => setCommandOpen(true)} className="grid size-11 place-items-center rounded-xl border border-border bg-surface text-muted transition hover:border-accent hover:text-accent" aria-label="بازکردن جست‌وجوی سریع" title="جست‌وجوی سریع (Ctrl+K)">
+              <SearchIcon width={20} height={20} />
+            </button>
+            {action}
+          </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-8">{children}</main>
       </div>
@@ -93,14 +118,14 @@ export default function AppShell({
       {/* Mobile bottom nav */}
       <nav
         aria-label="ناوبری اصلی"
-        className="mobile-nav fixed inset-x-0 bottom-0 z-20 grid grid-cols-7 border-t border-border bg-surface/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden"
+        className="mobile-nav fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-border bg-surface/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden"
       >
-        {NAV.map(({ href, label, Icon }) => (
+        {NAV.slice(0, 5).map(({ href, label, Icon }) => (
           <Link
             key={href}
             href={href}
             aria-current={isActive(href) ? "page" : undefined}
-            className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] ${
+            className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] ${
               isActive(href) ? "text-accent" : "text-muted"
             }`}
           >
@@ -108,7 +133,12 @@ export default function AppShell({
             {label}
           </Link>
         ))}
+        <button type="button" onClick={() => setCommandOpen(true)} className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] text-muted" aria-label="بخش‌های بیشتر و جست‌وجو">
+          <GridIcon width={22} height={22} />
+          بیشتر
+        </button>
       </nav>
+      <CommandMenu open={commandOpen} onClose={() => setCommandOpen(false)} destinations={NAV} />
     </div>
   );
 }

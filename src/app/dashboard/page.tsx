@@ -103,16 +103,14 @@ export default function DashboardPage() {
     <AppShell title="امروز، با تمرکز بیشتر" subtitle={`${greeting()} · ${faDate(new Date(), { year: "numeric" })}`}>
       <div className="dashboard space-y-6 pb-8">
         {error && <ErrorNote>{error}</ErrorNote>}
-        <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr]">
-          <div className="card grid grid-cols-3 divide-x divide-x-reverse divide-border overflow-hidden p-2 sm:p-3">
-            <StatCard label="کارهای امروز" value={toFa(dueToday.length)} hint={overdue.length ? `${toFa(overdue.length)} عقب‌افتاده` : "در برنامه"} tone={overdue.length ? "danger" : "accent"} icon={<CheckIcon width={16} height={16} />} />
-            <StatCard label="دوز دارو" value={`${toFa(takenToday)}/${toFa(doses.length)}`} hint="ثبت امروز" tone="success" icon={<PillIcon width={16} height={16} />} />
-            <StatCard label="ایمیل فوری" value={toFa(urgentMail)} hint="نیازمند بررسی" tone={urgentMail ? "warning" : "accent"} icon={<MailIcon width={16} height={16} />} />
-          </div>
-          <section className="card flex flex-col justify-center p-5" aria-label="پیشرفت امروز">
-            <div className="flex items-end justify-between"><h2 className="text-sm font-bold">پیشرفت امروز</h2><strong className="text-3xl tabular-nums text-accent">{toFa(progress)}٪</strong></div>
-            <div className="mt-4 h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="پیشرفت امروز"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progress}%` }} /></div>
-            <p className="mt-2 text-xs text-muted">کارهای تکمیل‌شده و دوزهای ثبت‌شده در امروز</p>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <StatCard label="کارهای امروز" value={toFa(dueToday.length)} hint={overdue.length ? `${toFa(overdue.length)} عقب‌افتاده` : "در برنامه"} tone={overdue.length ? "danger" : "accent"} icon={<CheckIcon width={16} height={16} />} />
+          <StatCard label="دوز دارو" value={`${toFa(takenToday)}/${toFa(doses.length)}`} hint="ثبت امروز" tone="success" icon={<PillIcon width={16} height={16} />} />
+          <StatCard label="ایمیل فوری" value={toFa(urgentMail)} hint="نیازمند بررسی" tone={urgentMail ? "warning" : "accent"} icon={<MailIcon width={16} height={16} />} />
+          <section className="card flex flex-col justify-between border-t-2 border-t-accent p-4 sm:p-5" aria-label="پیشرفت امروز">
+            <div className="flex items-start justify-between gap-2"><h2 className="text-sm text-muted">پیشرفت امروز</h2><strong className="text-2xl font-bold tabular-nums text-accent">{toFa(progress)}٪</strong></div>
+            <div className="mt-5 h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="پیشرفت امروز"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progress}%` }} /></div>
+            <p className="mt-2 text-xs text-muted">کارها و دوزهای ثبت‌شده</p>
           </section>
         </div>
 

@@ -62,6 +62,9 @@ export const RefreshIcon = (p: P) => (
 export const SearchIcon = (p: P) => (
   <svg {...base(p)}><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
 );
+export const GridIcon = (p: P) => (
+  <svg {...base(p)}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+);
 export const EditIcon = (p: P) => (
   <svg {...base(p)}><path d="m4 20 4.2-.9L20 7.3 16.7 4 4.9 15.8 4 20zM14.8 5.9l3.3 3.3" /></svg>
 );
