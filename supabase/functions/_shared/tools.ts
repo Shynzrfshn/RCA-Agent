@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
 import type { ToolDef } from "./llm.ts";
 import { localDayBounds, localParts } from "./time.ts";
+import { ITEM_CATEGORIES, type ItemProposal } from "./itemPlan.ts";
 
 export type ToolCtx = { db: SupabaseClient; userId: string; tz: string };
 type Input = Record<string, unknown>;
@@ -41,6 +42,38 @@ function must<T>(res: { data: T; error: { message: string } | null }): T {
 
 const ISO = "ISO 8601 with timezone offset, e.g. 2026-11-05T09:00:00+03:30";
 
+export type SavedItem = {
+  id: string;
+  kind: string;
+  category: string;
+  content: string;
+  due_at: string | null;
+  priority: number;
+};
+
+/** One database statement saves the whole plan, with stable refs for retries. */
+export async function savePlannedItems(plan: Omit<ItemProposal, "source_text">[], ctx: ToolCtx, requestId: string): Promise<SavedItem[]> {
+  const refs = plan.map((_, index) => `${requestId}:${index}`);
+  const rows = plan.map((item, index) => ({
+    user_id: ctx.userId, source: "agent", source_ref: refs[index],
+    kind: item.kind, category: item.category, content: item.content,
+    due_at: item.due_at ?? null, priority: item.priority ?? 1,
+    recurrence: item.recurrence ?? null,
+  }));
+  const fields = "id, kind, category, content, due_at, priority";
+  const result = await ctx.db.from("items").insert(rows).select(fields);
+  if (!result.error) {
+    if (result.data?.length !== plan.length) throw new Error("saved_item_count_mismatch");
+    return result.data as SavedItem[];
+  }
+  if (result.error.code === "23505") {
+    const existing = await ctx.db.from("items").select(fields).eq("user_id", ctx.userId)
+      .eq("source", "agent").in("source_ref", refs);
+    if (!existing.error && existing.data?.length === plan.length) return existing.data as SavedItem[];
+  }
+  throw new Error(result.error.message);
+}
+
 export const TOOLS: ToolDef[] = [
   {
     name: "get_overview",
@@ -61,13 +94,31 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "organize_items",
+    description: "Save 1-10 separate, categorized items from the user's message in one batch. Use this for a list of tasks or when asked to organize work. Each item must cite one exact phrase from the user's message in source_text. The user authorized automatic task capture. Never invent a clock time: omit due_at if either date or exact time is missing.",
+    input_schema: {
+      type: "object", properties: {
+        items: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", properties: {
+          source_text: { type: "string", description: "One exact, single-line phrase copied from the user's message." },
+          kind: { type: "string", enum: ["task", "reminder", "note", "idea"] },
+          category: { type: "string", enum: ITEM_CATEGORIES },
+          content: { type: "string", description: "One short, actionable item, never the whole user message." },
+          due_at: { type: "string", description: ISO },
+          priority: { type: "integer", enum: [0, 1, 2, 3] },
+          recurrence: { type: "string", enum: ["daily", "weekly", "monthly"] },
+        }, required: ["source_text", "kind", "category", "content"] } },
+      }, required: ["items"],
+    },
+  },
+  {
     name: "create_item",
     description:
-      "Create a task, reminder, note or idea. Use kind=reminder with due_at for anything time-based; a push notification fires at due_at.",
+      "Save exactly one short task, reminder, note or idea. For a list use organize_items instead. Only supply due_at when the user gave both a date and an exact clock time; a push notification fires at due_at.",
     input_schema: {
       type: "object",
       properties: {
         kind: { type: "string", enum: ["task", "reminder", "note", "idea"] },
+        category: { type: "string", enum: ITEM_CATEGORIES },
         content: { type: "string" },
         due_at: { type: "string", description: ISO },
         priority: { type: "integer", enum: [0, 1, 2, 3], description: "0 low, 1 normal, 2 high, 3 urgent" },
@@ -84,6 +135,7 @@ export const TOOLS: ToolDef[] = [
       properties: {
         id: { type: "string" },
         content: { type: "string" },
+        category: { type: "string", enum: ITEM_CATEGORIES },
         due_at: { type: "string", description: ISO },
         priority: { type: "integer", enum: [0, 1, 2, 3] },
         recurrence: { type: "string", enum: ["daily", "weekly", "monthly", "none"] },
@@ -256,7 +308,7 @@ export async function runTool(name: string, input: Input, ctx: ToolCtx): Promise
     case "list_items": {
       let q = db
         .from("items")
-        .select("id, kind, content, done, due_at, priority, recurrence, source")
+        .select("id, kind, category, content, done, due_at, priority, recurrence, source")
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
         .limit(50);
@@ -268,19 +320,24 @@ export async function runTool(name: string, input: Input, ctx: ToolCtx): Promise
 
     case "create_item": {
       const content = bounded(input.content, 2000);
+      if (input.kind === "reminder" && !input.due_at) throw new Error("reminder_requires_exact_time");
+      if (["task", "reminder"].includes(str(input.kind) ?? "task") && (content.length > 160 || /[\r\n]/.test(content))) throw new Error("one_short_task_per_item_required");
+      const category = str(input.category) ?? "other";
+      if (!ITEM_CATEGORIES.includes(category as typeof ITEM_CATEGORIES[number])) throw new Error("invalid_item_category");
       return must(
         await db
           .from("items")
           .insert({
             user_id: userId,
             kind: str(input.kind) ?? "task",
+            category,
             content,
             due_at: input.due_at === undefined ? null : dateTime(input.due_at),
             priority: num(input.priority) ?? 1,
             recurrence: str(input.recurrence) ?? null,
             source: "agent",
           })
-          .select("id, kind, content, due_at, priority, recurrence")
+          .select("id, kind, category, content, due_at, priority, recurrence")
           .single(),
       );
     }
@@ -288,6 +345,11 @@ export async function runTool(name: string, input: Input, ctx: ToolCtx): Promise
     case "update_item": {
       const patch: Input = {};
       if (input.content !== undefined) patch.content = bounded(input.content, 2000);
+      if (input.category !== undefined) {
+        const category = str(input.category);
+        if (!category || !ITEM_CATEGORIES.includes(category as typeof ITEM_CATEGORIES[number])) throw new Error("invalid_item_category");
+        patch.category = category;
+      }
       if (typeof input.due_at === "string") {
         patch.due_at = input.due_at ? dateTime(input.due_at) : null;
         patch.notified_at = null;
@@ -300,7 +362,7 @@ export async function runTool(name: string, input: Input, ctx: ToolCtx): Promise
           .update(patch)
           .eq("id", uuid(input.id))
           .eq("user_id", userId)
-          .select("id, kind, content, due_at, priority, recurrence, done")
+          .select("id, kind, category, content, due_at, priority, recurrence, done")
           .single(),
       );
     }
@@ -532,4 +594,5 @@ export async function overview({ db, userId, tz }: ToolCtx) {
     unread_important_emails_untrusted: must(emails),
   };
 }
+
 

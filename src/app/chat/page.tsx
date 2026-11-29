@@ -7,9 +7,9 @@ import { LogoMark, SendIcon, TrashIcon } from "@/components/Icons";
 import { PhotoButton, PhotoPreview } from "@/components/PhotoPicker";
 import { ErrorNote, Markdownish } from "@/components/ui";
 import { askAgent, resolveAgentActions, type PendingAgentAction } from "@/lib/api";
-import { faTime } from "@/lib/format";
+import { faTime, faWhen } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
-import type { ChatMessage } from "@/lib/types";
+import { CATEGORY_LABELS, KIND_LABELS, PRIORITY_LABELS, type ChatMessage, type ItemCategory, type ItemKind } from "@/lib/types";
 
 const SUGGESTIONS = [
   "امروز چی دارم؟",
@@ -183,7 +183,22 @@ export default function ChatPage() {
             </div>
           )}
           {actionLog.length > 0 && <div className="card mr-auto max-w-lg p-4 text-sm" role="status"><div className="mb-2 font-semibold">اقدام‌های این پاسخ</div><ul className="space-y-1.5">{actionLog.map((a, i) => <li key={`${a.tool}-${i}`} className="flex items-center justify-between gap-4"><span>{TOOL_LABELS[a.tool] ?? a.tool.replaceAll("_", " ")}</span><span className={a.ok ? "text-success" : "text-danger"}>{a.ok ? "انجام شد" : "ناموفق"}</span></li>)}</ul></div>}
-          {pending && <div className="card mr-auto max-w-lg border-r-[3px] border-r-warning p-4 text-sm" role="alert"><div className="font-bold">تأیید پیش از اجرا</div><p className="mt-1 leading-6 text-muted">ایجنت این تغییرها را پیشنهاد داده است. تا وقتی تأیید نکنی هیچ‌کدام اجرا نمی‌شوند.</p><ul className="my-3 space-y-2">{pending.actions.map((a, i) => <li key={`${a.tool}-${i}`} className="rounded-lg bg-surface-2 p-3"><strong>{TOOL_LABELS[a.tool] ?? a.tool.replaceAll("_", " ")}</strong><pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-muted" dir="auto">{JSON.stringify(a.input, null, 2)}</pre></li>)}</ul><div className="flex gap-2"><button type="button" className="btn btn-primary" onClick={() => resolvePending("confirm")}>تأیید و اجرا</button><button type="button" className="btn btn-ghost" onClick={() => resolvePending("cancel")}>لغو</button></div></div>}
+          {pending && <div className="card mr-auto max-w-lg border-r-[3px] border-r-warning p-4 text-sm" role="alert">
+            <div className="font-bold">پیش‌نمایش پیش از ثبت</div>
+            <p className="mt-1 leading-6 text-muted">هر مورد را بررسی کن. تا وقتی تأیید نکنی چیزی ذخیره نمی‌شود. برای اصلاح، لغو کن و تغییر موردنظرت را بنویس.</p>
+            <ul className="my-3 space-y-2">{pending.actions.map((a, i) => <li key={`${a.tool}-${i}`} className="rounded-lg border border-border bg-surface-2 p-3">
+              {a.tool === "create_item" ? <>
+                <div className="font-semibold leading-7">{i + 1}. {String(a.input.content ?? "")}</div>
+                <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                  <span className="rounded-md bg-accent-soft px-2 py-1 text-accent">{KIND_LABELS[a.input.kind as ItemKind] ?? "کار"}</span>
+                  <span className="rounded-md bg-surface px-2 py-1 text-muted">{CATEGORY_LABELS[a.input.category as ItemCategory] ?? CATEGORY_LABELS.other}</span>
+                  <span className="rounded-md bg-surface px-2 py-1 text-muted">{PRIORITY_LABELS[Number(a.input.priority ?? 1)] ?? "عادی"}</span>
+                  <span className={`rounded-md px-2 py-1 ${a.input.due_at ? "bg-surface text-muted" : "bg-warning-soft text-warning"}`}>{a.input.due_at ? faWhen(String(a.input.due_at)) : "زمان دقیق مشخص نشده"}</span>
+                </div>
+              </> : <><strong>{TOOL_LABELS[a.tool] ?? a.tool.replaceAll("_", " ")}</strong><pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-muted" dir="auto">{JSON.stringify(a.input, null, 2)}</pre></>}
+            </li>)}</ul>
+            <div className="flex gap-2"><button type="button" className="btn btn-primary" onClick={() => resolvePending("confirm")}>تأیید و ثبت</button><button type="button" className="btn btn-ghost" onClick={() => resolvePending("cancel")}>لغو</button></div>
+          </div>}
           {consentRequired && <div className="card mr-auto max-w-lg space-y-3 border-r-[3px] border-r-warning p-4 text-sm" role="alert">
             <div className="font-bold">اجازهٔ پردازش اطلاعات برای ایجنت لازم است</div>
             <p className="leading-7 text-muted">برای پاسخ به پیام تو، محتوای گفتگو و اطلاعات مرتبط از کارها، داروها، ایمیل‌ها و حافظه ممکن است به سرویس‌های هوش مصنوعی فعال ارسال شود. بدون این اجازه، ایجنت پیامت را پردازش نمی‌کند. هر زمان خواستی می‌توانی اجازه را در تنظیمات خاموش کنی.</p>

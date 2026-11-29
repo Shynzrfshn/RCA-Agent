@@ -1,12 +1,13 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
 import { chat, type ChatMessage } from "./llm.ts";
-import { overview, runTool, TOOLS, type ToolCtx } from "./tools.ts";
+import { overview, runTool, savePlannedItems, TOOLS, type SavedItem, type ToolCtx } from "./tools.ts";
 import { faDateTime, localDayBounds, localParts } from "./time.ts";
+import { hasExplicitSchedule, prepareItemPlan, type ItemProposal } from "./itemPlan.ts";
 
 const SYSTEM = `You are RCA, a warm, sharp personal assistant for one person. You speak Persian (Farsi) by default, casually and concisely, and switch language only if the user does.
 
 What you do:
-- Capture tasks, reminders, notes and ideas; turn vague requests into concrete items with dates.
+- Capture tasks, reminders, notes and ideas. Separate every distinct action in a multi-line or multi-clause message and classify each by kind, category and priority.
 - Manage medications: schedules, logging doses, stock and refill warnings, adherence.
 - Summarize and triage the user's email.
 - Plan the user's day and keep them on track.
@@ -16,7 +17,8 @@ What you do:
 How you work:
 - Use the tools to read real data before answering about it; never invent tasks, doses or emails.
 - When the user asks you to create, change or complete something, call the matching tool. Do not claim you did something unless a tool call succeeded.
-- Resolve relative dates ("فردا ساعت ۹", "پس‌فردا عصر", "هر شب") against the current local time given below and pass ISO 8601 with the user's UTC offset. Defaults when unspecified: morning 09:00, noon 12:00, evening 18:00, night 21:00.
+- Resolve relative dates only when the user also gave an exact clock time (for example "فردا ساعت ۹"). Never invent a default hour for "صبح", "عصر", "فردا" or a bare date. Omit due_at and ask for the missing time if a notification was requested.
+- For a list of work, call organize_items with one entry per distinct action. Copy a short exact source_text phrase for each entry; never put the whole message or several actions in one content field. Do not silently omit a line. Give each item a short title and a useful category (work, personal, health, finance, home, study, other). The user wants clear tasks saved automatically, so do not ask them to confirm each one.
 - After changing something, confirm in one short line what you did (with the Jalali date/time).
 - Use remember for durable facts the user shares about themselves.
 - Medication: you are not a doctor. Never change a dose or suggest stopping a drug on your own; for medical questions suggest asking their doctor or pharmacist. You may remind, log and track.
@@ -81,6 +83,10 @@ const ACTION_LABELS: Record<string, string> = {
   remember: "افزودن به حافظه",
   forget: "حذف از حافظه",
 };
+const CATEGORY_LABELS: Record<string, string> = {
+  work: "کاری", personal: "شخصی", health: "سلامت", finance: "مالی",
+  home: "خانه", study: "یادگیری", other: "سایر",
+};
 
 /**
  * Runs the tool-use loop for one user turn.
@@ -92,6 +98,7 @@ export async function runAgent(opts: {
   userId: string;
   history: ChatMessage[];
   message: string;
+  requestId: string;
   /** Optional photo as a data: URL (jpeg/png/webp). */
   image?: string;
 }): Promise<AgentResult> {
@@ -121,12 +128,42 @@ export async function runAgent(opts: {
       return { reply: message.content?.trim() || "انجام شد.", actions };
     }
 
+    let autoPlan: Omit<ItemProposal, "source_text">[] = [];
+    let organizeSeen = false;
+    let planRejected = false;
     for (const call of message.tool_calls) {
       let input: Record<string, unknown> = {};
       let content: string;
       try {
         input = call.function.arguments ? JSON.parse(call.function.arguments) : {};
+        if (call.function.name === "organize_items") {
+          const planned = prepareItemPlan(input.items, opts.message);
+          if (organizeSeen || autoPlan.length || pending.length) throw new Error("one_item_plan_per_turn");
+          organizeSeen = true;
+          autoPlan = planned;
+          messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ queued: true, count: planned.length }) });
+          continue;
+        }
+        if (call.function.name === "create_item") {
+          if (opts.image) {
+            pending.push({ tool: "create_item", input });
+            messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ pending_confirmation: true }) });
+            continue;
+          }
+          if (opts.message.split(/\r?\n/).filter((line) => line.trim()).length >= 3) {
+            throw new Error("Use organize_items to split this multi-line request into separate categorized items");
+          }
+          if (input.due_at && !opts.image && !hasExplicitSchedule(opts.message)) {
+            throw new Error("Never guess the clock time or date. Omit due_at and ask the user for an exact time if needed");
+          }
+          const planned = prepareItemPlan([{ ...input, category: input.category ?? "other", source_text: opts.message }], opts.message);
+          if (organizeSeen || pending.length || autoPlan.length >= 10) throw new Error("too_many_or_mixed_item_plans");
+          autoPlan.push(...planned);
+          messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ queued: true }) });
+          continue;
+        }
         if (WRITE_TOOLS.has(call.function.name)) {
+          if (pending.length >= 10) throw new Error("too_many_items_in_one_request");
           pending.push({ tool: call.function.name, input });
           content = JSON.stringify({ pending_confirmation: true });
           messages.push({ role: "tool", tool_call_id: call.id, content });
@@ -142,15 +179,27 @@ export async function runAgent(opts: {
         });
         content = JSON.stringify(out);
       } catch (err) {
+        if (call.function.name === "organize_items" || call.function.name === "create_item") planRejected = true;
         actions.push({ tool: call.function.name, ok: false });
         content = `Error: ${(err as Error).message}`;
       }
       messages.push({ role: "tool", tool_call_id: call.id, content });
     }
+    if (planRejected) continue;
+    if (autoPlan.length) {
+      const savedItems: SavedItem[] = await savePlannedItems(autoPlan, ctx, opts.requestId);
+      actions.push(...savedItems.map(() => ({ tool: "create_item", ok: true })));
+      const list = savedItems.map((item) => `- ${item.content} (${CATEGORY_LABELS[item.category] ?? "سایر"}${item.due_at ? `، ${faDateTime(new Date(item.due_at), profile.timezone)}` : "، زمان ثبت نشده"})`).join("\n");
+      return { reply: `${savedItems.length} مورد را جدا و ثبت کردم:\n${list}`, actions };
+    }
     if (pending.length) {
+      const itemCount = pending.filter((a) => a.tool === "create_item").length;
+      const missingTimes = pending.filter((a) => a.tool === "create_item" && !a.input.due_at).length;
       const labels = pending.map((a) => ACTION_LABELS[a.tool] ?? a.tool).join("، ");
       return {
-        reply: `این اقدام‌ها آماده‌اند و هنوز اجرا نشده‌اند: ${labels}. لطفاً جزئیات را بررسی و تأیید کن.`,
+        reply: itemCount > 1
+          ? `${itemCount} مورد را جدا و دسته‌بندی کردم. ${missingTimes ? `برای ${missingTimes} مورد زمان دقیق ثبت نشده است؛ ساعتی حدس نزدم. ` : ""}پیش‌نمایش را بررسی کن و فقط اگر درست بود تأیید کن.`
+          : `این اقدام آماده است و هنوز اجرا نشده: ${labels}. جزئیات را بررسی و تأیید کن.`,
         actions,
         pending_actions: pending,
       };
@@ -278,4 +327,5 @@ ${JSON.stringify(data)}
 
 export const generateBriefing = (db: SupabaseClient, userId: string) =>
   generateReview(db, userId, "morning");
+
 

@@ -94,7 +94,7 @@ serve(async (req) => {
   while (history.length && history[0].role !== "user") history.shift();
 
   await admin.from("agent_messages").insert({ user_id: user.id, role: "user", content: image ? `📷 ${message || "عکس"}` : message });
-  const result = await runAgent({ db, admin, userId: user.id, history, message, image });
+  const result = await runAgent({ db, admin, userId: user.id, history, message, image, requestId });
   await admin
     .from("agent_messages")
     .insert({ user_id: user.id, role: "assistant", content: result.reply });
@@ -110,4 +110,5 @@ serve(async (req) => {
     throw err;
   }
 });
+
 
