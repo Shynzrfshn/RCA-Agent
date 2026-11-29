@@ -83,4 +83,3 @@ test("keeps an actionable first line that starts with please", () => {
   assert.equal(plan?.[0].category, "health");
 });
 
-
