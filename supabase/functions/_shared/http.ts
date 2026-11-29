@@ -75,4 +75,3 @@ export function isCron(req: Request): boolean {
   const secret = Deno.env.get("CRON_SECRET");
   return !!secret && req.headers.get("x-cron-secret") === secret;
 }
-
