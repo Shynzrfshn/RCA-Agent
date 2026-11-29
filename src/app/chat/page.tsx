@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { LogoMark, SendIcon, TrashIcon } from "@/components/Icons";
@@ -27,6 +28,9 @@ export default function ChatPage() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [consentRequired, setConsentRequired] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
+  const [consentBusy, setConsentBusy] = useState(false);
   const [image, setImage] = useState<string | null>(null);
   const [lastAttempt, setLastAttempt] = useState<Attempt | null>(null);
   const [actionLog, setActionLog] = useState<{ tool: string; ok: boolean }[]>([]);
@@ -54,6 +58,7 @@ export default function ChatPage() {
     setText("");
     setImage(null);
     setError(null);
+    setConsentRequired(false);
     setActionLog([]);
     setPending(null);
     setBusy(true);
@@ -69,10 +74,34 @@ export default function ChatPage() {
         { id: `reply-${Date.now()}`, role: "assistant", content: res.reply, created_at: new Date().toISOString() },
       ]);
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      if (message === "ai_sensitive_consent_required") setConsentRequired(true);
+      else setError(message);
       setLastAttempt({ msg, photo, requestId });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function grantConsentAndRetry() {
+    if (!consentChecked || !lastAttempt || consentBusy) return;
+    setConsentBusy(true);
+    setError(null);
+    try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError || !auth.user) throw new Error("نشست ورود منقضی شده است. دوباره وارد شو.");
+      const { error: saveError } = await supabase.from("profiles").upsert(
+        { user_id: auth.user.id, ai_sensitive_enabled: true },
+        { onConflict: "user_id" },
+      );
+      if (saveError) throw saveError;
+      setConsentRequired(false);
+      setConsentChecked(false);
+      setConsentBusy(false);
+      await send(lastAttempt.msg, lastAttempt);
+    } catch (e) {
+      setError(`اجازه ذخیره نشد: ${(e as Error).message}`);
+      setConsentBusy(false);
     }
   }
 
@@ -155,7 +184,20 @@ export default function ChatPage() {
           )}
           {actionLog.length > 0 && <div className="card mr-auto max-w-lg p-4 text-sm" role="status"><div className="mb-2 font-semibold">اقدام‌های این پاسخ</div><ul className="space-y-1.5">{actionLog.map((a, i) => <li key={`${a.tool}-${i}`} className="flex items-center justify-between gap-4"><span>{TOOL_LABELS[a.tool] ?? a.tool.replaceAll("_", " ")}</span><span className={a.ok ? "text-success" : "text-danger"}>{a.ok ? "انجام شد" : "ناموفق"}</span></li>)}</ul></div>}
           {pending && <div className="card mr-auto max-w-lg border-r-[3px] border-r-warning p-4 text-sm" role="alert"><div className="font-bold">تأیید پیش از اجرا</div><p className="mt-1 leading-6 text-muted">ایجنت این تغییرها را پیشنهاد داده است. تا وقتی تأیید نکنی هیچ‌کدام اجرا نمی‌شوند.</p><ul className="my-3 space-y-2">{pending.actions.map((a, i) => <li key={`${a.tool}-${i}`} className="rounded-lg bg-surface-2 p-3"><strong>{TOOL_LABELS[a.tool] ?? a.tool.replaceAll("_", " ")}</strong><pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-muted" dir="auto">{JSON.stringify(a.input, null, 2)}</pre></li>)}</ul><div className="flex gap-2"><button type="button" className="btn btn-primary" onClick={() => resolvePending("confirm")}>تأیید و اجرا</button><button type="button" className="btn btn-ghost" onClick={() => resolvePending("cancel")}>لغو</button></div></div>}
-          {error && <div><ErrorNote>{error}</ErrorNote>{lastAttempt && <button type="button" className="btn btn-ghost mt-2" onClick={() => send(lastAttempt.msg, lastAttempt)}>تلاش دوباره</button>}</div>}
+          {consentRequired && <div className="card mr-auto max-w-lg space-y-3 border-r-[3px] border-r-warning p-4 text-sm" role="alert">
+            <div className="font-bold">اجازهٔ پردازش اطلاعات برای ایجنت لازم است</div>
+            <p className="leading-7 text-muted">برای پاسخ به پیام تو، محتوای گفتگو و اطلاعات مرتبط از کارها، داروها، ایمیل‌ها و حافظه ممکن است به سرویس‌های هوش مصنوعی فعال ارسال شود. بدون این اجازه، ایجنت پیامت را پردازش نمی‌کند. هر زمان خواستی می‌توانی اجازه را در تنظیمات خاموش کنی.</p>
+            <label className="flex items-start gap-2 leading-6">
+              <input type="checkbox" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} className="mt-1 accent-[var(--accent)]" />
+              با ارسال این اطلاعات به سرویس‌های هوش مصنوعی فعال موافقم.
+            </label>
+            {error && <ErrorNote>{error}</ErrorNote>}
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn btn-primary" disabled={!consentChecked || consentBusy} onClick={grantConsentAndRetry}>{consentBusy ? "در حال ذخیره…" : "ثبت اجازه و ارسال دوبارهٔ پیام"}</button>
+              <Link href="/settings/#profile" className="btn btn-ghost">تنظیمات حریم خصوصی</Link>
+            </div>
+          </div>}
+          {error && !consentRequired && <div><ErrorNote>{error}</ErrorNote>{lastAttempt && <button type="button" className="btn btn-ghost mt-2" onClick={() => send(lastAttempt.msg, lastAttempt)}>تلاش دوباره</button>}</div>}
           <div ref={endRef} />
         </div>
 
@@ -195,4 +237,5 @@ export default function ChatPage() {
     </AppShell>
   );
 }
+
 
