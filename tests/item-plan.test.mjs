@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareItemPlan } from "../supabase/functions/_shared/itemPlan.ts";
+import { localTaskFallback } from "../supabase/functions/_shared/localTaskFallback.ts";
 import { savePlannedItems } from "../supabase/functions/_shared/tools.ts";
 
 const message = "کارهایم را مرتب کن:\nفردا ساعت ۹ به دکتر زنگ بزنم\nقبض برق را پرداخت کنم\nبرای امتحان ریاضی بخوانم\nخرید خانه را انجام بدهم";
@@ -56,5 +57,29 @@ test("saves a categorized plan in one statement with stable item references", as
   assert.equal(inserts[0].length, 4);
   assert.deepEqual(inserts[0].map((row) => row.source_ref), [0, 1, 2, 3].map((i) => `${requestId}:${i}`));
   assert.equal(saved.length, 4);
+});
+
+test("keeps every task separate when the free model is unavailable", () => {
+  const plan = localTaskFallback(message);
+  assert.equal(plan?.length, 4);
+  assert.deepEqual(plan?.map((item) => item.category), ["health", "finance", "study", "home"]);
+  assert.ok(plan?.every((item) => item.kind === "task" && item.due_at === undefined));
+});
+
+test("does not save arbitrary paragraphs or an incomplete long list", () => {
+  assert.equal(localTaskFallback("چرا این اتفاق افتاد؟\nتوضیح بده\nنظرت را بگو"), null);
+  assert.equal(localTaskFallback("کارهایم:\n" + Array.from({ length: 11 }, (_, i) => `${i + 1}. کار ${i + 1}`).join("\n")), null);
+});
+
+test("recognizes an unlabelled list of short actions", () => {
+  const plan = localTaskFallback("به دکتر زنگ بزنم\nقبض را پرداخت کنم\nبرای امتحان بخوانم");
+  assert.deepEqual(plan?.map((item) => item.category), ["health", "finance", "study"]);
+});
+
+test("keeps an actionable first line that starts with please", () => {
+  const text = "لطفا به دکتر زنگ بزنم\nقبض را پرداخت کنم\nبرای امتحان بخوانم";
+  const plan = localTaskFallback(text);
+  assert.equal(plan?.length, 3);
+  assert.equal(plan?.[0].category, "health");
 });
 

@@ -3,6 +3,7 @@ import { chat, type ChatMessage } from "./llm.ts";
 import { overview, runTool, savePlannedItems, TOOLS, type SavedItem, type ToolCtx } from "./tools.ts";
 import { faDateTime, localDayBounds, localParts } from "./time.ts";
 import { hasExplicitSchedule, prepareItemPlan, type ItemProposal } from "./itemPlan.ts";
+import { localTaskFallback } from "./localTaskFallback.ts";
 
 const SYSTEM = `You are RCA, a warm, sharp personal assistant for one person. You speak Persian (Farsi) by default, casually and concisely, and switch language only if the user does.
 
@@ -120,12 +121,27 @@ export async function runAgent(opts: {
   ];
   const actions: AgentResult["actions"] = [];
   const pending: PendingAction[] = [];
+  const localPlan = opts.image ? null : localTaskFallback(opts.message);
   const multiLineRequest = opts.message.split(/\r?\n/).filter((line) => line.trim()).length >= 3
     && /کارها|کارام|وظیفه|یادآور|برنامه|فهرست|لیست|ثبت کن|دسته.?بندی/.test(opts.message);
   let missingPlanRetries = 0;
 
+  async function saveLocalPlan(): Promise<AgentResult> {
+    if (!localPlan) throw new Error("local_task_plan_unavailable");
+    const saved = await savePlannedItems(localPlan, ctx, opts.requestId);
+    actions.push(...saved.map(() => ({ tool: "create_item", ok: true })));
+    const list = saved.map((item) => `- ${item.content} (${CATEGORY_LABELS[item.category] ?? "سایر"}، زمان ثبت نشده)`).join("\n");
+    return { reply: `سرویس هوش مصنوعی رایگان پاسخ نداد؛ ${saved.length} کار را از خط‌های پیامت جدا و با دسته‌بندی اولیه ثبت کردم. زمان یادآوری‌ای حدس نزدم:\n${list}`, actions };
+  }
+
   for (let i = 0; i < 10; i++) {
-    const { message } = await chat({ messages, tools: TOOLS, maxTokens: 4000 });
+    let message: Extract<ChatMessage, { role: "assistant" }>;
+    try {
+      ({ message } = await chat({ messages, tools: TOOLS, maxTokens: 4000 }));
+    } catch (error) {
+      if (localPlan && (error as Error).name === "LlmError") return saveLocalPlan();
+      throw error;
+    }
     messages.push(message);
     if (!message.tool_calls?.length) {
       if (multiLineRequest && !actions.some((action) => action.tool === "create_item" && action.ok)) {
@@ -133,6 +149,7 @@ export async function runAgent(opts: {
           messages.push({ role: "user", content: "هنوز هیچ کاری ذخیره نشده است. برای هر خطِ کاری یک مورد مستقل با organize_items بساز و آن را ثبت کن. صرفاً توضیح متنی کافی نیست." });
           continue;
         }
+        if (localPlan) return saveLocalPlan();
         return { reply: "نتوانستم این فهرست را با اطمینان به کارهای جدا تبدیل و ثبت کنم؛ هیچ کاری از این پیام ذخیره نشد. لطفاً همان فهرست را دوباره بفرست.", actions };
       }
       return { reply: message.content?.trim() || "انجام شد.", actions };
