@@ -110,7 +110,16 @@ Environment Variables پروژه قرار بده. مقدار `RCA_BASE_PATH` ر�
 تنظیم می‌کند و آدرس قبلی را حفظ می‌کند. پس از مشخص شدن دامنهٔ قطعی، مسیر
 `https://<domain>/dashboard/` را به Redirect URLs در Supabase اضافه کن.
 اگر `APP_ORIGIN` در Edge Functions تنظیم شده، دامنهٔ جدید را در سیاست CORS
-مجاز کن؛ برای بازگشت Gmail OAuth، `APP_URL` نیز باید به دامنهٔ قطعی اشاره کند.
+مجاز کن. بازگشت Gmail OAuth مبدأ مجاز درخواست را در state امضاشده نگه می‌دارد؛
+`APP_URL` مسیر جایگزین برای درخواست‌های بدون مبدأ معتبر است.
+
+نسخهٔ فعلی با خروجی استاتیک `out/` روی Cloudflare Workers در
+`https://throbbing-limit-b2c7.shayanzarfeshan0019.workers.dev/` منتشر شده است.
+پس از هر تغییر فرانت‌اند، خروجی را دوباره بساز و پوشهٔ `out/` را در Workers & Pages
+به‌عنوان انتشار جدید آپلود کن. این انتشار دستی است و با push به GitHub خودکار نمی‌شود.
+در Supabase، مقدار Site URL همین دامنه است و مسیر دقیق `/dashboard/` به Redirect URLs
+افزوده شده؛ مسیر GitHub Pages نیز در فهرست باقی مانده است. تابع‌های Edge هر دو مبدأ
+را برای CORS می‌پذیرند و بازگشت Gmail بر اساس مبدأ امضاشدهٔ درخواست انجام می‌شود.
 
 ## امنیت
 - همه‌ی جدول‌ها RLS دارن؛ توکن جیمیل با AES-GCM رمز شده و فقط سرویس به جدول `email_credentials` دسترسی داره.

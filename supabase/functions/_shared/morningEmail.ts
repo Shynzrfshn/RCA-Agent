@@ -10,11 +10,10 @@ export async function sendMorningEmail(to: string, content: string, day: string)
       sender: { email: from, name: "RCA Agent" },
       to: [{ email: to }],
       subject: `برنامهٔ امروز شما | ${day}`,
-      textContent: `برنامهٔ امروز شما\n\n${content}\n\nتنظیم یا توقف ایمیل صبحگاهی: https://shynzrfshn.github.io/RCA-Agent/settings/`,
+      textContent: `برنامهٔ امروز شما\n\n${content}\n\nتنظیم یا توقف ایمیل صبحگاهی: https://throbbing-limit-b2c7.shayanzarfeshan0019.workers.dev/settings/`,
     }),
   });
   if (!response.ok) throw new Error(`brevo_http_${response.status}`);
   const result = await response.json() as { messageId?: string };
   return result.messageId ?? "accepted";
 }
-
