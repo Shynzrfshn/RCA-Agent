@@ -70,6 +70,10 @@ export async function chat(opts: { messages: ChatMessage[]; tools?: ToolDef[]; j
         if ([400, 401, 403, 404, 429].includes(res.status)) break;
       } catch (err) {
         last = err instanceof LlmError ? err : new LlmError(503, `${p.name} unavailable: ${(err as Error).name}`);
+        if (attempt === 0 && p.name === "openrouter" && (err as Error).name === "TimeoutError") {
+          body.model = "openrouter/free";
+          body.models = ["openrouter/free"];
+        }
       }
       if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 500 + Math.random() * 500));
     }
