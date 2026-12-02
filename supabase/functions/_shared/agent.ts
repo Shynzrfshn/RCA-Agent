@@ -132,8 +132,16 @@ export async function runAgent(opts: {
     if (!localPlan) throw new Error("local_task_plan_unavailable");
     const saved = await savePlannedItems(localPlan, ctx, opts.requestId);
     actions.push(...saved.map(() => ({ tool: "create_item", ok: true })));
-    const list = saved.map((item) => `- ${item.content} (${CATEGORY_LABELS[item.category] ?? "سایر"}${item.due_at ? `، ${faDateTime(new Date(item.due_at), profile.timezone)}` : "، بدون ساعت دقیق"})`).join("\n");
-    return { reply: `${saved.length} کار را از پیامت جدا، دسته‌بندی و ثبت کردم. برای کارهای بدون ساعت دقیق، زمان یادآوری‌ای حدس نزدم:\n${list}`, actions };
+    const line = (item: SavedItem) => `- ${item.content} (${CATEGORY_LABELS[item.category] ?? "سایر"}${item.due_at ? `، ${faDateTime(new Date(item.due_at), profile.timezone)}` : ""})`;
+    const fixed = saved.filter((item) => item.due_at).sort((a, b) => a.due_at!.localeCompare(b.due_at!));
+    const deadline = saved.filter((item) => !item.due_at && /تا\s+شنبه|قبل از\s+(?:روز\s+)?شنبه|مهلت/.test(item.content));
+    const remaining = saved.filter((item) => !item.due_at && !deadline.includes(item));
+    const sections = [
+      fixed.length ? `رویدادهای زمان‌دار:\n${fixed.map(line).join("\n")}` : "",
+      deadline.length ? `کارهای دارای مهلت:\n${deadline.map(line).join("\n")}` : "",
+      remaining.length ? `سایر کارها:\n${remaining.map(line).join("\n")}` : "",
+    ].filter(Boolean).join("\n\n");
+    return { reply: `${saved.length} کار را جدا، دسته‌بندی و ثبت کردم. برای مواردی که ساعت دقیق ندادی، زمان یادآوری‌ای حدس نزدم.\n\n${sections}`, actions };
   }
 
   if (paragraphPlan) return saveLocalPlan();
@@ -372,6 +380,7 @@ ${JSON.stringify(data)}
 
 export const generateBriefing = (db: SupabaseClient, userId: string) =>
   generateReview(db, userId, "morning");
+
 
 
 
