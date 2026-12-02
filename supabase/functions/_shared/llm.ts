@@ -17,7 +17,7 @@ const freeRouterModel = (name: string) => name === "openrouter/free" || name.end
 function providers(): Provider[] {
   const routerModel = env("LLM_MODEL");
   const all: Provider[] = [
-    { name: "openrouter", url: strictFree() ? "https://openrouter.ai/api/v1" : env("LLM_BASE_URL") || "https://openrouter.ai/api/v1", key: env("LLM_API_KEY"), model: strictFree() && routerModel && !freeRouterModel(routerModel) ? "nvidia/nemotron-3.5-super-vl:free" : routerModel || "nvidia/nemotron-3.5-super-vl:free", tools: true, vision: true, json: true },
+    { name: "openrouter", url: strictFree() ? "https://openrouter.ai/api/v1" : env("LLM_BASE_URL") || "https://openrouter.ai/api/v1", key: env("LLM_API_KEY"), model: strictFree() ? "openrouter/free" : routerModel || "openrouter/free", tools: true, vision: true, json: true },
     { name: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", key: env("GEMINI_API_KEY"), model: env("GEMINI_MODEL") || "gemini-2.5-flash-lite", tools: true, vision: true, json: true },
     { name: "groq", url: "https://api.groq.com/openai/v1", key: env("GROQ_API_KEY"), model: env("GROQ_MODEL") || "openai/gpt-oss-20b", tools: true, vision: false, json: true },
     { name: "cloudflare", url: `https://api.cloudflare.com/client/v4/accounts/${env("CLOUDFLARE_ACCOUNT_ID")}/ai/v1`, key: env("CLOUDFLARE_API_KEY"), model: env("CLOUDFLARE_MODEL") || "@cf/meta/llama-3.1-8b-instruct", tools: false, vision: false, json: false },
@@ -40,7 +40,7 @@ export async function chat(opts: { messages: ChatMessage[]; tools?: ToolDef[]; j
     if ((cooldown.get(p.name) || 0) > Date.now()) continue;
     const body: Record<string, unknown> = { model: p.model, messages: opts.messages, max_tokens: opts.maxTokens ?? 4000, temperature: opts.temperature ?? 0.3 };
     if (p.name === "openrouter") {
-      const fallbacks = (env("LLM_FALLBACK_MODELS") || "google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free").split(",").map((s) => s.trim()).filter((s) => s && s !== p.model && (!strictFree() || freeRouterModel(s)));
+      const fallbacks = [env("LLM_MODEL"), ...(env("LLM_FALLBACK_MODELS") || "").split(",")].map((s) => s.trim()).filter((s) => s && s !== p.model && (!strictFree() || freeRouterModel(s)));
       if (fallbacks.length) body.models = [p.model, ...fallbacks];
     }
     if (opts.tools?.length) {
@@ -51,7 +51,7 @@ export async function chat(opts: { messages: ChatMessage[]; tools?: ToolDef[]; j
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await fetch(`${p.url.replace(/\/$/, "")}/chat/completions`, {
-          method: "POST", signal: AbortSignal.timeout(22000),
+          method: "POST", signal: AbortSignal.timeout(12000),
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}`, ...(p.name === "openrouter" ? { "HTTP-Referer": env("APP_URL") || "https://github.com", "X-Title": "RCA Agent" } : {}) },
           body: JSON.stringify(body),
         });
@@ -70,10 +70,7 @@ export async function chat(opts: { messages: ChatMessage[]; tools?: ToolDef[]; j
         if ([400, 401, 403, 404, 429].includes(res.status)) break;
       } catch (err) {
         last = err instanceof LlmError ? err : new LlmError(503, `${p.name} unavailable: ${(err as Error).name}`);
-        if (attempt === 0 && p.name === "openrouter" && (err as Error).name === "TimeoutError") {
-          body.model = "openrouter/free";
-          body.models = ["openrouter/free"];
-        }
+        if ((err as Error).name === "TimeoutError") break;
       }
       if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 500 + Math.random() * 500));
     }
