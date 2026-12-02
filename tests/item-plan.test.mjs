@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareItemPlan } from "../supabase/functions/_shared/itemPlan.ts";
 import { localTaskFallback } from "../supabase/functions/_shared/localTaskFallback.ts";
+import { paragraphTaskPlan } from "../supabase/functions/_shared/paragraphTaskPlan.ts";
 import { savePlannedItems } from "../supabase/functions/_shared/tools.ts";
 
 const message = "کارهایم را مرتب کن:\nفردا ساعت ۹ به دکتر زنگ بزنم\nقبض برق را پرداخت کنم\nبرای امتحان ریاضی بخوانم\nخرید خانه را انجام بدهم";
@@ -89,5 +90,25 @@ test("captures a single explicit task during a model outage", () => {
   assert.equal(plan?.[0].category, "health");
   assert.equal(plan?.[0].due_at, undefined);
   assert.equal(localTaskFallback("امروز چه کارهایی دارم؟"), null);
+});
+
+test("turns one Persian paragraph with several clauses into separate scheduled tasks", () => {
+  const paragraph = "سلام امیدوارم حالت خوب باشه. پنجشنبه ظهر ساعت دو و نیم من کلاس زبان دارم تا سه و نیم، جمعه ساعت ده صبح تا دوازده ظهر پروژه زبان دارم، روز 15 آذر امتحان لسنینگ دارم برای مدرسه، روز جمعه عصر با دوستم جلسه دارم احتمالا ساعت 5، باید تا شنبه 10 نفر رو مشخص کنم و کارت هاشونو براشون اماده کنم، باید صفحه شرکت را تا قبل از روز شنبه اماده کنم، باید فاکتور شناس و RCA رو بسازم، باید دفتر شهرقدیم رو پیگیری کنم و اینکه باید ی پیام اماده کنم برا کسایی که خریدن تا اطلاعات مورد نیازشون رو برام بفرستن. مهلت همه این کارها تا شنبه هست. بچین برنامه رو.";
+  const plan = paragraphTaskPlan(paragraph, "Asia/Tehran", new Date("2026-12-02T20:04:00Z"));
+  assert.equal(plan?.length, 11);
+  assert.deepEqual(plan?.slice(0, 4).map((item) => item.category), ["study", "study", "study", "work"]);
+  assert.equal(plan?.[0].due_at, "2026-12-03T11:00:00.000Z");
+  assert.equal(plan?.[1].due_at, "2026-12-04T06:30:00.000Z");
+  assert.equal(plan?.[3].due_at, "2026-12-04T13:30:00.000Z");
+  assert.equal(plan?.[2].due_at, undefined);
+  assert.ok(plan?.[8].content.includes("فاکتور RCA"));
+  assert.ok(plan?.[9].content.includes("تا شنبه"));
+  assert.equal(plan?.[5].category, "work");
+  assert.equal(plan?.[5].priority, 2);
+});
+
+test("does not save a hypothetical paragraph or a follow-up question", () => {
+  assert.equal(paragraphTaskPlan("فرض کن پنجشنبه کلاس دارم، جمعه جلسه دارم. نظرت چیه؟", "Asia/Tehran"), null);
+  assert.equal(paragraphTaskPlan("چرا کارهای من ثبت نشد؟", "Asia/Tehran"), null);
 });
 
