@@ -49,20 +49,18 @@ test("strict free mode never sends a paid model or metered provider", async () =
   await chat({ messages: [{ role: "user", content: "سلام" }] });
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /openrouter/);
-  assert.match(calls[0].body.model, /:free$/);
-  assert.deepEqual(calls[0].body.models, [calls[0].body.model, "openrouter/free"]);
+  assert.equal(calls[0].body.model, "openrouter/free");
+  assert.equal(calls[0].body.models, undefined);
 });
 
-test("tries the free router after a fixed free model times out", async () => {
+test("uses the free router and stops promptly on timeout", async () => {
   globalThis.Deno = { env: { get: (key) => key === "LLM_API_KEY" ? "router-test" : undefined } };
   const models = [];
   globalThis.fetch = async (_url, init) => {
     models.push(JSON.parse(init.body).model);
-    if (models.length === 1) throw new DOMException("timeout", "TimeoutError");
-    return Response.json({ choices: [{ message: { content: "آماده" }, finish_reason: "stop" }] });
+    throw new DOMException("timeout", "TimeoutError");
   };
   const { chat } = await import("../supabase/functions/_shared/llm.ts?timeout-router");
-  const result = await chat({ messages: [{ role: "user", content: "سلام" }] });
-  assert.equal(result.message.content, "آماده");
-  assert.deepEqual(models, ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free"]);
+  await assert.rejects(chat({ messages: [{ role: "user", content: "سلام" }] }), /TimeoutError/);
+  assert.deepEqual(models, ["openrouter/free"]);
 });
