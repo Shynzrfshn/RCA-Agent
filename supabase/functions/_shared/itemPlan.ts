@@ -10,6 +10,7 @@ const hasExactTime = (value: string) => {
   const text = digits(value);
   return /(?:ساعت\s*)?\b(?:[01]?\d|2[0-3]):[0-5]\d\b/.test(text)
     || /ساعت\s*(?:[01]?\d|2[0-3])(?:\s*(?:صبح|ظهر|عصر|شب))?/.test(text)
+    || /ساعت\s*(?:یک|یه|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده)(?:\s+و\s+(?:نیم|ربع))?/.test(text)
     || /\b(?:[01]?\d|2[0-3])\s*(?:صبح|ظهر|عصر|شب)/.test(text);
 };
 
@@ -32,7 +33,7 @@ export type ItemProposal = {
 
 /** Validate the model's plan before showing it for user confirmation. */
 export function prepareItemPlan(input: unknown, userMessage: string): Omit<ItemProposal, "source_text">[] {
-  if (!Array.isArray(input) || !input.length || input.length > 10) throw new Error("plan_requires_1_to_10_items");
+  if (!Array.isArray(input) || !input.length || input.length > 20) throw new Error("plan_requires_1_to_20_items");
   const lines = userMessage.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length >= 3 && input.length === 1) throw new Error("split_each_task_into_a_separate_item");
   const taskLines = lines.filter((line, index) => !(index === 0 && isIntroLine(line)));

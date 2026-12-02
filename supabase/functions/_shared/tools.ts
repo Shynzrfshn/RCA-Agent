@@ -95,11 +95,11 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "organize_items",
-    description: "Save 1-10 separate, categorized items from the user's message in one batch. Use this for a list of tasks or when asked to organize work. Each item must cite one exact phrase from the user's message in source_text. The user authorized automatic task capture. Never invent a clock time: omit due_at if either date or exact time is missing.",
+    description: "Save 1-20 separate, categorized items from the user's message in one batch. Use this for a list or paragraph of tasks. Each item must cite one exact phrase from the user's message in source_text. The user authorized automatic task capture. Never invent a clock time: omit due_at if either date or exact time is missing.",
     input_schema: {
       type: "object", properties: {
-        items: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", properties: {
-          source_text: { type: "string", description: "One exact, single-line phrase copied from the user's message." },
+        items: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: {
+          source_text: { type: "string", description: "One exact phrase copied from the user's message, even when several tasks share one paragraph." },
           kind: { type: "string", enum: ["task", "reminder", "note", "idea"] },
           category: { type: "string", enum: ITEM_CATEGORIES },
           content: { type: "string", description: "One short, actionable item, never the whole user message." },

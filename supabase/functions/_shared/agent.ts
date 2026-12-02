@@ -4,6 +4,7 @@ import { overview, runTool, savePlannedItems, TOOLS, type SavedItem, type ToolCt
 import { faDateTime, localDayBounds, localParts } from "./time.ts";
 import { hasExplicitSchedule, prepareItemPlan, type ItemProposal } from "./itemPlan.ts";
 import { localTaskFallback } from "./localTaskFallback.ts";
+import { paragraphTaskPlan } from "./paragraphTaskPlan.ts";
 
 const SYSTEM = `You are RCA, a warm, sharp personal assistant for one person. You speak Persian (Farsi) by default, casually and concisely, and switch language only if the user does.
 
@@ -19,7 +20,7 @@ How you work:
 - Use the tools to read real data before answering about it; never invent tasks, doses or emails.
 - When the user asks you to create, change or complete something, call the matching tool. Do not claim you did something unless a tool call succeeded.
 - Resolve relative dates only when the user also gave an exact clock time (for example "فردا ساعت ۹"). Never invent a default hour for "صبح", "عصر", "فردا" or a bare date. Omit due_at and ask for the missing time if a notification was requested.
-- For a list of work, call organize_items with one entry per distinct action. Copy a short exact source_text phrase for each entry; never put the whole message or several actions in one content field. Do not silently omit a line. Give each item a short title and a useful category (work, personal, health, finance, home, study, other). The user wants clear tasks saved automatically, so do not ask them to confirm each one.
+- For a list or paragraph of work, call organize_items with one entry per distinct action. Copy a short exact source_text phrase for each entry; never put the whole message or several actions in one content field. Do not silently omit an action or ask the user to rewrite it line by line. Give each item a short title and a useful category (work, personal, health, finance, home, study, other). The user wants clear tasks saved automatically, so do not ask them to confirm each one.
 - After changing something, confirm in one short line what you did (with the Jalali date/time).
 - Use remember for durable facts the user shares about themselves.
 - Medication: you are not a doctor. Never change a dose or suggest stopping a drug on your own; for medical questions suggest asking their doctor or pharmacist. You may remind, log and track.
@@ -121,7 +122,8 @@ export async function runAgent(opts: {
   ];
   const actions: AgentResult["actions"] = [];
   const pending: PendingAction[] = [];
-  const localPlan = opts.image ? null : localTaskFallback(opts.message);
+  const paragraphPlan = opts.image ? null : paragraphTaskPlan(opts.message, profile.timezone);
+  const localPlan = paragraphPlan ?? (opts.image ? null : localTaskFallback(opts.message));
   const multiLineRequest = opts.message.split(/\r?\n/).filter((line) => line.trim()).length >= 3
     && /کارها|کارام|وظیفه|یادآور|برنامه|فهرست|لیست|ثبت کن|دسته.?بندی/.test(opts.message);
   let missingPlanRetries = 0;
@@ -130,9 +132,11 @@ export async function runAgent(opts: {
     if (!localPlan) throw new Error("local_task_plan_unavailable");
     const saved = await savePlannedItems(localPlan, ctx, opts.requestId);
     actions.push(...saved.map(() => ({ tool: "create_item", ok: true })));
-    const list = saved.map((item) => `- ${item.content} (${CATEGORY_LABELS[item.category] ?? "سایر"}، زمان ثبت نشده)`).join("\n");
-    return { reply: `سرویس هوش مصنوعی رایگان پاسخ نداد؛ ${saved.length} کار را از خط‌های پیامت جدا و با دسته‌بندی اولیه ثبت کردم. زمان یادآوری‌ای حدس نزدم:\n${list}`, actions };
+    const list = saved.map((item) => `- ${item.content} (${CATEGORY_LABELS[item.category] ?? "سایر"}${item.due_at ? `، ${faDateTime(new Date(item.due_at), profile.timezone)}` : "، بدون ساعت دقیق"})`).join("\n");
+    return { reply: `${saved.length} کار را از پیامت جدا، دسته‌بندی و ثبت کردم. برای کارهای بدون ساعت دقیق، زمان یادآوری‌ای حدس نزدم:\n${list}`, actions };
   }
+
+  if (paragraphPlan) return saveLocalPlan();
 
   for (let i = 0; i < 10; i++) {
     let message: Extract<ChatMessage, { role: "assistant" }>;
@@ -141,7 +145,7 @@ export async function runAgent(opts: {
     } catch (error) {
       if ((error as Error).name === "LlmError") {
         if (localPlan) return saveLocalPlan();
-        return { reply: "پیامت ثبت شد، اما سرویس رایگان الآن پاسخ مطمئن نداد و اقدامی انجام نشده است. اگر فهرست کارها را در چند خط بفرستی، بدون انتظار برای مدل آن‌ها را جدا ثبت می‌کنم.", actions };
+        return { reply: "پیامت دریافت شد، اما سرویس رایگان الآن پاسخ مطمئن نداد؛ برای این درخواست اقدامی انجام نشده است.", actions };
       }
       throw error;
     }
