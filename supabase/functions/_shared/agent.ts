@@ -139,7 +139,10 @@ export async function runAgent(opts: {
     try {
       ({ message } = await chat({ messages, tools: TOOLS, maxTokens: 4000 }));
     } catch (error) {
-      if (localPlan && (error as Error).name === "LlmError") return saveLocalPlan();
+      if ((error as Error).name === "LlmError") {
+        if (localPlan) return saveLocalPlan();
+        return { reply: "پیامت ثبت شد، اما سرویس رایگان الآن پاسخ مطمئن نداد و اقدامی انجام نشده است. اگر فهرست کارها را در چند خط بفرستی، بدون انتظار برای مدل آن‌ها را جدا ثبت می‌کنم.", actions };
+      }
       throw error;
     }
     messages.push(message);
@@ -337,19 +340,30 @@ export async function generateReview(
   if (!profile.ai_sensitive_enabled) throw new Error("ai_sensitive_consent_required");
   const ctx: ToolCtx = { db, userId, tz: profile.timezone };
   const data = await reviewData(ctx, kind);
-  const { message } = await chat({
-    maxTokens: 3000,
-    messages: [
-      { role: "system", content: `${SYSTEM}
+  try {
+    const { message } = await chat({
+      maxTokens: 3000,
+      messages: [
+        { role: "system", content: `${SYSTEM}
 
 ${await contextBlock(ctx, profile)}` },
-      { role: "user", content: `${PROMPTS[kind]} Data:
+        { role: "user", content: `${PROMPTS[kind]} Data:
 <data>
 ${JSON.stringify(data)}
 </data>` },
-    ],
-  });
-  return message.content?.trim() || "امروز رو با مرور کارهات شروع کن.";
+      ],
+    });
+    return message.content?.trim() || "امروز رو با مرور کارهات شروع کن.";
+  } catch (error) {
+    if ((error as Error).name !== "LlmError") throw error;
+    if (kind === "morning") {
+      const snapshot = data as Awaited<ReturnType<typeof overview>>;
+      const due = snapshot.overdue_or_due_today.slice(0, 3).map((item) => `- ${item.content}`).join("\n");
+      return `خلاصهٔ امروز از داده‌های ثبت‌شده: ${snapshot.overdue_or_due_today.length} کار موعددار، ${snapshot.open_without_date.length} کار بدون تاریخ، ${snapshot.doses_today.length} نوبت دارو و ${snapshot.unread_important_emails_untrusted.length} ایمیل مهم خوانده‌نشده.${due ? `\n${due}` : ""}`;
+    }
+    const summary = data as { completed: unknown[]; open_overdue_or_due: unknown[]; doses: { taken: number; total: number }; emails: { need_action: number } };
+    return `خلاصهٔ ثبت‌شده: ${summary.completed.length} کار انجام‌شده، ${summary.open_overdue_or_due.length} کار باز، ${summary.doses.taken} نوبت داروی ثبت‌شده از ${summary.doses.total} و ${summary.emails.need_action} ایمیل نیازمند پیگیری.`;
+  }
 }
 
 export const generateBriefing = (db: SupabaseClient, userId: string) =>
