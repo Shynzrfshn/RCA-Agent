@@ -83,3 +83,11 @@ test("keeps an actionable first line that starts with please", () => {
   assert.equal(plan?.[0].category, "health");
 });
 
+test("captures a single explicit task during a model outage", () => {
+  const plan = localTaskFallback("فردا به دکتر زنگ بزنم");
+  assert.equal(plan?.length, 1);
+  assert.equal(plan?.[0].category, "health");
+  assert.equal(plan?.[0].due_at, undefined);
+  assert.equal(localTaskFallback("امروز چه کارهایی دارم؟"), null);
+});
+
